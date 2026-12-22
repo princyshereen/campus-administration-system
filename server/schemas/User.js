@@ -27,6 +27,14 @@ const userSchema = new mongoose.Schema({
         enum: ['student', 'staff', 'admin'],
         required: true
     },
+    resumeFilename: {
+        type: String,
+        select: false
+    },
+    resumeOriginalName: {
+        type: String,
+        select: false
+    },
     profilePicture: {
         type: String,
         default: ''

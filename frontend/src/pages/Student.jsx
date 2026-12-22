@@ -11,7 +11,7 @@ import {
 
 const MAX_FILE_SIZE = 5 * 1024 * 1024
 
-function ResumeField({ profileExists }) {
+function ResumeField() {
   const fileInput = useRef(null)
   const [resume, setResume] = useState(null)
   const [selectedFile, setSelectedFile] = useState(null)
@@ -21,8 +21,6 @@ function ResumeField({ profileExists }) {
   const [saving, setSaving] = useState(false)
 
   useEffect(() => {
-    if (!profileExists) return undefined
-
     let active = true
     getMyResume()
       .then((currentResume) => {
@@ -38,7 +36,7 @@ function ResumeField({ profileExists }) {
     return () => {
       active = false
     }
-  }, [profileExists])
+  }, [])
 
   async function saveResume(file, replacing) {
     setSaving(true)
@@ -131,9 +129,9 @@ function ResumeField({ profileExists }) {
         <label htmlFor="student-resume-file">Resume</label>
         <span className="field-requirement">PDF · up to 5 MB</span>
       </div>
-      {profileExists && loading ? (
+      {loading ? (
         <span className="field-hint">Checking your resume…</span>
-      ) : profileExists && loadError ? (
+      ) : loadError ? (
         <span className="field-hint" role="alert">{loadError}</span>
       ) : (
         <>
@@ -145,13 +143,8 @@ function ResumeField({ profileExists }) {
             type="file"
             accept=".pdf,application/pdf"
             onChange={chooseFile}
-            disabled={saving || !profileExists}
+            disabled={saving}
           />
-          {!profileExists && (
-            <span className="field-hint">
-              Create your Student record before uploading a resume.
-            </span>
-          )}
           {resume?.uploaded ? (
             <div className="resume-file">
               <span className="resume-file-name" title={resume.originalName}>
@@ -200,7 +193,7 @@ function ResumeField({ profileExists }) {
                 className="button button-primary resume-upload-button"
                 type="button"
                 onClick={handleFirstUpload}
-                disabled={saving || !profileExists || !selectedFile}
+                disabled={saving || !selectedFile}
               >
                 {saving ? 'Uploading Resume…' : 'Upload Resume'}
               </button>
@@ -227,7 +220,7 @@ export default function Student() {
   if (user.role === 'student') {
     return (
       <ProfileForm entity="students">
-        {(profileExists) => <ResumeField profileExists={profileExists} />}
+        {() => <ResumeField />}
       </ProfileForm>
     )
   }

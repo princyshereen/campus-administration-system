@@ -61,6 +61,36 @@ async function findOwnStudent(req) {
     return students[0] || null;
 }
 
+async function hasResumeFile(record) {
+    const filePath = safeResumePath(record && record.resumeFilename);
+    if (!filePath) return false;
+    try {
+        return (await fs.promises.stat(filePath)).isFile();
+    } catch (error) {
+        if (error.code === 'ENOENT') return false;
+        throw error;
+    }
+}
+
+async function findOwnResumeOwner(req) {
+    const student = await findOwnStudent(req);
+    if (student && await hasResumeFile(student)) return student;
+
+    const user = await User.findById(req.authUser._id)
+        .select('+resumeFilename +resumeOriginalName');
+    return user || student;
+}
+
+async function findStudentResumeOwner(student) {
+    if (await hasResumeFile(student)) return student;
+
+    const escapedEmail = student.email.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const user = await User.findOne({
+        email: { $regex: `^${escapedEmail}$`, $options: 'i' }
+    }).select('+resumeFilename +resumeOriginalName');
+    return user && await hasResumeFile(user) ? user : student;
+}
+
 function findStudentById(id) {
     if (!mongoose.Types.ObjectId.isValid(id)) return Promise.resolve(null);
     return Student.findById(id).select('+resumeFilename +resumeOriginalName');
@@ -265,13 +295,13 @@ exports.receiveUpload = (req, res, next) => {
 
 exports.getOwnResume = async (req, res) => {
     try {
-        const student = await findOwnStudent(req);
-        if (!student) {
+        const owner = await findOwnResumeOwner(req);
+        if (!owner) {
             return res.status(404).json({
-                message: 'No Student record matches the email on this account.'
+                message: 'The authenticated account could not be found.'
             });
         }
-        return res.json(await resumeMetadata(student));
+        return res.json(await resumeMetadata(owner));
     } catch (error) {
         return sendFailure(res, error, 'Get own resume');
     }
@@ -282,22 +312,14 @@ async function saveOwnResume(req, res, replacing) {
         return res.status(400).json({ message: 'Choose a PDF file before uploading.' });
     }
     try {
-        const student = await findOwnStudent(req);
-        if (!student) {
+        const owner = await findOwnResumeOwner(req);
+        if (!owner) {
             await removeResumeFile(req.file.filename);
             return res.status(404).json({
-                message: 'No Student record matches the email on this account.'
+                message: 'The authenticated account could not be found.'
             });
         }
-        const existingPath = safeResumePath(student.resumeFilename);
-        let hasExistingResume = false;
-        if (existingPath) {
-            try {
-                hasExistingResume = (await fs.promises.stat(existingPath)).isFile();
-            } catch (error) {
-                if (error.code !== 'ENOENT') throw error;
-            }
-        }
+        const hasExistingResume = await hasResumeFile(owner);
         if (hasExistingResume !== replacing) {
             await removeResumeFile(req.file.filename);
             return res.status(409).json({
@@ -306,7 +328,7 @@ async function saveOwnResume(req, res, replacing) {
                     : 'A resume already exists. Use Replace to upload a new version.'
             });
         }
-        return await replaceResume(req, res, student);
+        return await replaceResume(req, res, owner);
     } catch (error) {
         if (req.file) {
             try {
@@ -325,13 +347,13 @@ exports.replaceOwnResume = (req, res) => saveOwnResume(req, res, true);
 
 exports.getOwnResumeFile = async (req, res) => {
     try {
-        const student = await findOwnStudent(req);
-        if (!student) {
+        const owner = await findOwnResumeOwner(req);
+        if (!owner) {
             return res.status(404).json({
-                message: 'No Student record matches the email on this account.'
+                message: 'The authenticated account could not be found.'
             });
         }
-        return await sendResumeFile(res, student, req.query.download === '1');
+        return await sendResumeFile(res, owner, req.query.download === '1');
     } catch (error) {
         return sendFailure(res, error, 'Read own resume');
     }
@@ -341,7 +363,7 @@ exports.getStudentResume = async (req, res) => {
     try {
         const student = await findStudentById(req.params.id);
         if (!student) return res.status(404).json({ message: 'Student not found.' });
-        return res.json(await resumeMetadata(student));
+        return res.json(await resumeMetadata(await findStudentResumeOwner(student)));
     } catch (error) {
         return sendFailure(res, error, 'Get student resume');
     }
@@ -374,7 +396,11 @@ exports.getStudentResumeFile = async (req, res) => {
     try {
         const student = await findStudentById(req.params.id);
         if (!student) return res.status(404).json({ message: 'Student not found.' });
-        return await sendResumeFile(res, student, req.query.download === '1');
+        return await sendResumeFile(
+            res,
+            await findStudentResumeOwner(student),
+            req.query.download === '1'
+        );
     } catch (error) {
         return sendFailure(res, error, 'Read student resume');
     }
