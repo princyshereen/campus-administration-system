@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useAuth } from '../useAuth.js'
 
@@ -10,10 +10,47 @@ export default function Register() {
   const [role, setRole] = useState('')
   const [password, setPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
+  const [profilePicture, setProfilePicture] = useState(null)
+  const [previewUrl, setPreviewUrl] = useState('')
+  const previewUrlRef = useRef('')
   const [showPassword, setShowPassword] = useState(false)
   const [showConfirmPassword, setShowConfirmPassword] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState('')
+
+  useEffect(() => () => {
+    if (previewUrlRef.current) URL.revokeObjectURL(previewUrlRef.current)
+  }, [])
+
+  function clearProfilePicture() {
+    if (previewUrlRef.current) URL.revokeObjectURL(previewUrlRef.current)
+    previewUrlRef.current = ''
+    setPreviewUrl('')
+    setProfilePicture(null)
+  }
+
+  function handlePictureChange(event) {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    setError('')
+    if (!file) return
+
+    const allowedTypes = ['image/jpeg', 'image/png', 'image/webp']
+    if (!allowedTypes.includes(file.type)) {
+      clearProfilePicture()
+      setError('Choose a JPG, JPEG, PNG, or WebP image.')
+      return
+    }
+    if (file.size > 2 * 1024 * 1024) {
+      clearProfilePicture()
+      setError('Profile pictures must be 2 MB or smaller.')
+      return
+    }
+    if (previewUrlRef.current) URL.revokeObjectURL(previewUrlRef.current)
+    previewUrlRef.current = URL.createObjectURL(file)
+    setPreviewUrl(previewUrlRef.current)
+    setProfilePicture(file)
+  }
 
   async function handleSubmit(event) {
     event.preventDefault()
@@ -30,7 +67,7 @@ export default function Register() {
 
     setSubmitting(true)
     try {
-      await register({ name, email, password, role })
+      await register({ name, email, password, role, profilePicture })
       navigate('/students', { replace: true })
     } catch (requestError) {
       setError(requestError.message)
@@ -52,7 +89,7 @@ export default function Register() {
         <div className="auth-heading">
           <div className="eyebrow">Create an account</div>
           <h1 id="register-title">Join Campus desk</h1>
-          <p>Choose Student or Staff. Admin registration is restricted.</p>
+          <p>Choose Student, Staff, or Admin.</p>
         </div>
         <form className="auth-form" onSubmit={handleSubmit}>
           <div className="form-field">
@@ -89,8 +126,32 @@ export default function Register() {
               <option value="">Select your role</option>
               <option value="student">Student</option>
               <option value="staff">Staff</option>
-              <option value="admin" disabled>Admin (restricted)</option>
+              <option value="admin">Admin</option>
             </select>
+          </div>
+          <div className="form-field">
+            <label htmlFor="register-profile-picture">Profile picture (optional)</label>
+            <input
+              id="register-profile-picture"
+              type="file"
+              accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
+              onChange={handlePictureChange}
+              disabled={submitting}
+            />
+            <span className="field-hint">JPG, PNG, or WebP · up to 2 MB.</span>
+            {previewUrl && (
+              <div className="registration-picture-preview">
+                <img src={previewUrl} alt="Profile picture preview" />
+                <button
+                  className="button button-secondary"
+                  type="button"
+                  onClick={clearProfilePicture}
+                  disabled={submitting}
+                >
+                  Remove picture
+                </button>
+              </div>
+            )}
           </div>
           <div className="form-field">
             <label htmlFor="register-password">Password</label>

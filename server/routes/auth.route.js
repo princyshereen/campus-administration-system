@@ -1,6 +1,7 @@
 const express = require('express');
 const {
     register,
+    receiveProfilePicture,
     login,
     me,
     logout
@@ -8,7 +9,7 @@ const {
 
 const router = express.Router();
 
-router.post('/auth/register', register);
+router.post('/auth/register', receiveProfilePicture, register);
 router.post('/auth/login', login);
 router.get('/auth/me', me);
 router.post('/auth/logout', logout);

@@ -76,9 +76,26 @@ export function deleteRecord(endpoint, id) {
 }
 
 export function register(data) {
+  let body
+  if (data.profilePicture) {
+    body = new FormData()
+    body.append('name', data.name)
+    body.append('email', data.email)
+    body.append('password', data.password)
+    body.append('role', data.role)
+    body.append('profilePicture', data.profilePicture)
+  } else {
+    body = JSON.stringify({
+      name: data.name,
+      email: data.email,
+      password: data.password,
+      role: data.role,
+    })
+  }
+
   return request('/auth/register', {
     method: 'POST',
-    body: JSON.stringify(data),
+    body,
   })
 }
 

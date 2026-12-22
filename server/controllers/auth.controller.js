@@ -1,12 +1,35 @@
 const bcrypt = require('bcrypt');
 const jwt = require('jsonwebtoken');
+const multer = require('multer');
+const path = require('node:path');
 const User = require('../schemas/User');
 
 const COOKIE_NAME = 'token';
 const COOKIE_MAX_AGE = 24 * 60 * 60 * 1000;
 const PASSWORD_MAX_BYTES = 72;
+const PROFILE_PICTURE_MAX_BYTES = 2 * 1024 * 1024;
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const roles = ['student', 'staff', 'admin'];
+const profilePictureTypes = {
+    '.jpg': 'image/jpeg',
+    '.jpeg': 'image/jpeg',
+    '.png': 'image/png',
+    '.webp': 'image/webp'
+};
+
+const profilePictureUpload = multer({
+    storage: multer.memoryStorage(),
+    limits: { fileSize: PROFILE_PICTURE_MAX_BYTES, files: 1, fields: 4, parts: 5 },
+    fileFilter(_req, file, callback) {
+        const extension = path.extname(file.originalname).toLowerCase();
+        if (profilePictureTypes[extension] !== file.mimetype) {
+            const error = new Error('Choose a JPG, JPEG, PNG, or WebP image.');
+            error.code = 'INVALID_PROFILE_PICTURE_TYPE';
+            return callback(error);
+        }
+        return callback(null, true);
+    }
+});
 
 function cookieOptions() {
     return {
@@ -31,9 +54,48 @@ function safeUser(user) {
         id: user._id.toString(),
         name: user.name,
         email: user.email,
-        role: user.role
+        role: user.role,
+        profilePicture: user.profilePicture || ''
     };
 }
+
+function validImageSignature(file) {
+    const { buffer, mimetype } = file;
+    if (mimetype === 'image/jpeg') {
+        return buffer.length >= 3
+            && buffer[0] === 0xff
+            && buffer[1] === 0xd8
+            && buffer[2] === 0xff;
+    }
+    if (mimetype === 'image/png') {
+        return buffer.length >= 8
+            && buffer.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+    }
+    if (mimetype === 'image/webp') {
+        return buffer.length >= 12
+            && buffer.toString('ascii', 0, 4) === 'RIFF'
+            && buffer.toString('ascii', 8, 12) === 'WEBP';
+    }
+    return false;
+}
+
+exports.receiveProfilePicture = (req, res, next) => {
+    profilePictureUpload.single('profilePicture')(req, res, (error) => {
+        if (!error) return next();
+        if (error.code === 'LIMIT_FILE_SIZE') {
+            return res.status(413).json({ message: 'Profile pictures must be 2 MB or smaller.' });
+        }
+        if (error.code === 'INVALID_PROFILE_PICTURE_TYPE' || error instanceof multer.MulterError) {
+            return res.status(400).json({
+                message: error.code === 'INVALID_PROFILE_PICTURE_TYPE'
+                    ? error.message
+                    : 'Upload one supported profile picture.'
+            });
+        }
+        console.error('Profile picture upload failed:', error.name || 'UnknownError');
+        return res.status(500).json({ message: 'Unable to process the profile picture.' });
+    });
+};
 
 function isValidPassword(password) {
     return typeof password === 'string'
@@ -45,13 +107,13 @@ exports.register = async (req, res) => {
     const body = req.body || {};
     const { name, email, password, role } = body;
 
+    if (req.file && !validImageSignature(req.file)) {
+        return res.status(400).json({
+            message: 'The selected file is not a valid JPG, JPEG, PNG, or WebP image.'
+        });
+    }
     if (!roles.includes(role)) {
         return res.status(400).json({ message: 'Select a valid account role.' });
-    }
-    if (role === 'admin') {
-        return res.status(403).json({
-            message: 'Admin accounts can only be created through an authorized process.'
-        });
     }
 
     if (
@@ -79,7 +141,10 @@ exports.register = async (req, res) => {
             name: name.trim(),
             email: normalizedEmail,
             password: passwordHash,
-            role
+            role,
+            profilePicture: req.file
+                ? `data:${req.file.mimetype};base64,${req.file.buffer.toString('base64')}`
+                : ''
         });
 
         res.cookie(COOKIE_NAME, createToken(user), cookieOptions());

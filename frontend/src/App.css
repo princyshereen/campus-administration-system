@@ -211,6 +211,30 @@
   gap: 16px;
 }
 
+.profile-avatar {
+  display: grid;
+  width: 36px;
+  height: 36px;
+  flex: 0 0 auto;
+  place-items: center;
+  overflow: hidden;
+  border: 1px solid #e1e6ee;
+  border-radius: 50%;
+  color: #788398;
+  background: #f3f6ff;
+}
+
+.profile-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.profile-avatar svg {
+  width: 20px;
+  height: 20px;
+}
+
 .logout-button {
   min-height: 32px;
   padding: 0 11px;
@@ -879,6 +903,20 @@
   width: 100%;
   min-height: 42px;
   margin-top: 2px;
+}
+
+.registration-picture-preview {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 4px;
+}
+
+.registration-picture-preview img {
+  width: 72px;
+  height: 72px;
+  border-radius: 50%;
+  object-fit: cover;
 }
 
 .auth-switch {
