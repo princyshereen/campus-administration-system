@@ -180,7 +180,7 @@ function ResumeField({ profileExists }) {
                   onClick={() => fileInput.current?.click()}
                   disabled={saving}
                 >
-                  {saving ? 'Replacing…' : 'Replace'}
+                  {saving ? 'Replacing Resume…' : 'Replace Resume'}
                 </button>
               </div>
               {selectedFile && (
@@ -202,7 +202,7 @@ function ResumeField({ profileExists }) {
                 onClick={handleFirstUpload}
                 disabled={saving || !profileExists || !selectedFile}
               >
-                {saving ? 'Uploading…' : 'Upload'}
+                {saving ? 'Uploading Resume…' : 'Upload Resume'}
               </button>
             </>
           )}
