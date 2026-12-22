@@ -18,6 +18,14 @@ const studentSchema = new mongoose.Schema({
         type: String,
         required: true,
         unique: true
+    },
+    resumeFilename: {
+        type: String,
+        select: false
+    },
+    resumeOriginalName: {
+        type: String,
+        select: false
     }
 });
 

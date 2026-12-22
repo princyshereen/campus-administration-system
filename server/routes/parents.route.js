@@ -1,28 +1,28 @@
 
 const express = require('express');
 const router = express.Router();
+const { authenticate, authorizeRoles } = require('../middleware/auth');
 
 const {
     createParents,
     getParents,
     getParentsById,
     updateParents,
-    deleteParents
+    deleteParents,
+    getOwnParents,
+    createOwnParent,
+    updateOwnParent
 } = require('../controllers/parents.controller');
 
-// CREATE
-router.post('/parents', createParents);
+const denyParentWrite = authorizeRoles();
 
-// READ ALL
-router.get('/parents', getParents);
-
-// READ ONE
-router.get('/parents/:id', getParentsById);
-
-// UPDATE
-router.put('/parents/:id', updateParents);
-
-// DELETE
-router.delete('/parents/:id', deleteParents);
+router.get('/parents/me', authenticate, authorizeRoles('student'), getOwnParents);
+router.post('/parents/me', authenticate, authorizeRoles('student'), createOwnParent);
+router.put('/parents/me/:id', authenticate, authorizeRoles('student'), updateOwnParent);
+router.get('/parents', authenticate, authorizeRoles('admin', 'staff'), getParents);
+router.get('/parents/:id', authenticate, authorizeRoles('admin', 'staff'), getParentsById);
+router.post('/parents', authenticate, denyParentWrite, createParents);
+router.put('/parents/:id', authenticate, denyParentWrite, updateParents);
+router.delete('/parents/:id', authenticate, denyParentWrite, deleteParents);
 
 module.exports = router;

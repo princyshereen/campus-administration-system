@@ -1,12 +1,13 @@
 
 const Department = require('../schemas/Department');
+const sendControllerError = require('./controllerError');
 
 exports.createDepartment = async (req, res) => {
     try {
         const department = await Department.create(req.body);
         res.status(201).json(department);
-    } catch (err) {
-        res.status(400).json({ error: err.message });
+    } catch (error) {
+        sendControllerError(res, error, 'Create department');
     }
 };
 
@@ -14,8 +15,8 @@ exports.getDepartment = async (req, res) => {
     try {
         const department = await Department.find();
         res.json(department);
-    } catch (err) {
-        res.status(500).json({ error: err.message });
+    } catch (error) {
+        sendControllerError(res, error, 'List departments');
     }
 };
 
@@ -28,8 +29,8 @@ exports.getDepartmentById = async (req, res) => {
         }
 
         res.json(department);
-    } catch (err) {
-        res.status(400).json({ error: err.message });
+    } catch (error) {
+        sendControllerError(res, error, 'Get department');
     }
 };
 
@@ -49,8 +50,8 @@ exports.updateDepartment = async (req, res) => {
         }
 
         res.json(department);
-    } catch (err) {
-        res.status(400).json({ error: err.message });
+    } catch (error) {
+        sendControllerError(res, error, 'Update department');
     }
 };
 
@@ -63,7 +64,7 @@ exports.deleteDepartment = async (req, res) => {
         }
 
         res.json({ message: 'Department deleted' });
-    } catch (err) {
-        res.status(400).json({ error: err.message });
+    } catch (error) {
+        sendControllerError(res, error, 'Delete department');
     }
 };

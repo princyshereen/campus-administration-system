@@ -1,6 +1,7 @@
 
 const express = require('express');
 const router = express.Router();
+const { authenticate, authorizeRoles } = require('../middleware/auth');
 
 const {
     createDepartment,
@@ -10,19 +11,10 @@ const {
     deleteDepartment
 } = require('../controllers/department.controller');
 
-// CREATE
-router.post('/department', createDepartment);
-
-// READ ALL
-router.get('/department', getDepartment);
-
-// READ ONE
-router.get('/department/:id', getDepartmentById);
-
-// UPDATE
-router.put('/department/:id', updateDepartment);
-
-// DELETE
-router.delete('/department/:id', deleteDepartment);
+router.post('/department', authenticate, authorizeRoles('admin'), createDepartment);
+router.get('/department', authenticate, authorizeRoles('admin'), getDepartment);
+router.get('/department/:id', authenticate, authorizeRoles('admin'), getDepartmentById);
+router.put('/department/:id', authenticate, authorizeRoles('admin'), updateDepartment);
+router.delete('/department/:id', authenticate, authorizeRoles('admin'), deleteDepartment);
 
 module.exports = router;

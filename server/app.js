@@ -6,22 +6,29 @@ dns.setServers(['8.8.8.8', '1.1.1.1']);
 
 const express = require('express');
 const mongoose = require('mongoose');
+const cookieParser = require('cookie-parser');
 const studentRoutes = require("./routes/student.route.js");
 const staffRoutes = require("./routes/staff.route.js");
 const parentRoutes = require("./routes/parents.route.js");
 const departmentRoutes = require("./routes/department.route.js");
 const formSchemaRoutes = require("./routes/formSchema.route.js");
+const authRoutes = require("./routes/auth.route.js");
 
 const app = express();
+
+if (!process.env.JWT_SECRET) {
+    console.error('JWT_SECRET must be configured before starting the server.');
+    process.exit(1);
+}
 
 // Middleware
 app.use((req, res, next) => {
     const origin = req.get("Origin");
-    const localFrontendOrigin = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;
 
-    if (origin && localFrontendOrigin.test(origin)) {
+    if (origin === 'http://localhost:5173') {
         res.setHeader("Access-Control-Allow-Origin", origin);
         res.setHeader("Vary", "Origin");
+        res.setHeader("Access-Control-Allow-Credentials", "true");
         res.setHeader("Access-Control-Allow-Methods", "GET,POST,PUT,PATCH,DELETE,OPTIONS");
         res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
     }
@@ -33,6 +40,7 @@ app.use((req, res, next) => {
     next();
 });
 app.use(express.json());
+app.use(cookieParser());
 
 
 // // Home route
@@ -44,6 +52,7 @@ app.use("/api", staffRoutes);
 app.use("/api", parentRoutes);
 app.use("/api", departmentRoutes);
 app.use("/api", formSchemaRoutes);
+app.use("/api", authRoutes);
 // MongoDB connection
 const connectDB = async () => {
     try {
@@ -51,8 +60,9 @@ const connectDB = async () => {
 
         console.log('DB Connected');
 
-        app.listen(3000, () => {
-            console.log('Server Running on port 3000');
+        const port = process.env.PORT || 3000;
+        app.listen(port, () => {
+            console.log(`Server Running on port ${port}`);
         });
 
     } catch (error) {

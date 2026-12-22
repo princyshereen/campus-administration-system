@@ -21,7 +21,7 @@ function placeholder(field) {
   return `Enter ${formatLabel(field.name).toLowerCase()}`
 }
 
-export default function FormInput({ field, value, onChange }) {
+export default function FormInput({ field, value, onChange, readOnly = false }) {
   const objectId = field.type === 'ObjectId'
 
   return (
@@ -42,6 +42,7 @@ export default function FormInput({ field, value, onChange }) {
         type={inputType(field)}
         value={value ?? ''}
         onChange={(event) => onChange(field.name, event.target.value)}
+        readOnly={readOnly}
         placeholder={placeholder(field)}
         required={field.required}
         step={field.type === 'Number' ? 'any' : undefined}
