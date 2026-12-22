@@ -1,4 +1,3 @@
-const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const jwt = require('jsonwebtoken');
@@ -11,19 +10,8 @@ const RESUME_DIRECTORY = path.resolve(__dirname, '..', 'uploads', 'resumes');
 const STORED_FILENAME_PATTERN = /^[a-f0-9]{32}\.pdf$/;
 const MAX_FILE_SIZE = 5 * 1024 * 1024;
 
-const storage = multer.diskStorage({
-    destination(_req, _file, callback) {
-        fs.mkdir(RESUME_DIRECTORY, { recursive: true }, (error) => {
-            callback(error, RESUME_DIRECTORY);
-        });
-    },
-    filename(_req, _file, callback) {
-        callback(null, `${crypto.randomBytes(16).toString('hex')}.pdf`);
-    }
-});
-
 const resumeUpload = multer({
-    storage,
+    storage: multer.memoryStorage(),
     limits: { fileSize: MAX_FILE_SIZE, files: 1, fields: 0, parts: 1 },
     fileFilter(_req, file, callback) {
         if (
@@ -52,7 +40,7 @@ async function findOwnStudent(req) {
     const escapedEmail = req.authUser.email.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const students = await Student.find({
         email: { $regex: `^${escapedEmail}$`, $options: 'i' }
-    }).select('+resumeFilename +resumeOriginalName').limit(2);
+    }).select('+resumeFilename +resumeOriginalName +resumeData').limit(2);
     if (students.length > 1) {
         const error = new Error('Student account email is not unique.');
         error.code = 'AMBIGUOUS_STUDENT_EMAIL';
@@ -61,7 +49,13 @@ async function findOwnStudent(req) {
     return students[0] || null;
 }
 
+function resumeBuffer(record) {
+    const data = record && record.resumeData;
+    return Buffer.isBuffer(data) && data.length ? data : null;
+}
+
 async function hasResumeFile(record) {
+    if (resumeBuffer(record)) return true;
     const filePath = safeResumePath(record && record.resumeFilename);
     if (!filePath) return false;
     try {
@@ -72,28 +66,67 @@ async function hasResumeFile(record) {
     }
 }
 
+async function storeLegacyResume(record) {
+    if (resumeBuffer(record)) return true;
+
+    const filename = record && record.resumeFilename;
+    const filePath = safeResumePath(filename);
+    if (!filePath) return false;
+
+    let data;
+    try {
+        const fileInfo = await fs.promises.stat(filePath);
+        if (!fileInfo.isFile()) return false;
+        data = await fs.promises.readFile(filePath);
+    } catch (error) {
+        if (error.code === 'ENOENT') return false;
+        throw error;
+    }
+
+    if (!hasPdfSignature(data)) return false;
+
+    record.resumeData = data;
+    record.resumeFilename = undefined;
+    try {
+        await record.save();
+    } catch (error) {
+        record.resumeFilename = filename;
+        record.resumeData = undefined;
+        throw error;
+    }
+
+    try {
+        await removeResumeFile(filename);
+    } catch (error) {
+        console.error('Legacy resume cleanup failed:', error.name);
+    }
+    return true;
+}
+
 async function findOwnResumeOwner(req) {
     const student = await findOwnStudent(req);
-    if (student && await hasResumeFile(student)) return student;
+    if (student && await storeLegacyResume(student)) return student;
 
     const user = await User.findById(req.authUser._id)
-        .select('+resumeFilename +resumeOriginalName');
+        .select('+resumeFilename +resumeOriginalName +resumeData');
+    if (user && await storeLegacyResume(user)) return user;
     return user || student;
 }
 
 async function findStudentResumeOwner(student) {
-    if (await hasResumeFile(student)) return student;
+    if (await storeLegacyResume(student)) return student;
 
     const escapedEmail = student.email.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const user = await User.findOne({
         email: { $regex: `^${escapedEmail}$`, $options: 'i' }
-    }).select('+resumeFilename +resumeOriginalName');
-    return user && await hasResumeFile(user) ? user : student;
+    }).select('+resumeFilename +resumeOriginalName +resumeData');
+    if (user && await storeLegacyResume(user)) return user;
+    return student;
 }
 
 function findStudentById(id) {
     if (!mongoose.Types.ObjectId.isValid(id)) return Promise.resolve(null);
-    return Student.findById(id).select('+resumeFilename +resumeOriginalName');
+    return Student.findById(id).select('+resumeFilename +resumeOriginalName +resumeData');
 }
 
 function safeResumePath(filename) {
@@ -115,6 +148,9 @@ async function removeResumeFile(filename) {
 }
 
 async function resumeMetadata(student) {
+    if (resumeBuffer(student)) {
+        return { uploaded: true, originalName: student.resumeOriginalName || null };
+    }
     const filePath = safeResumePath(student.resumeFilename);
     if (!filePath) return { uploaded: false, originalName: null };
     try {
@@ -129,22 +165,14 @@ async function resumeMetadata(student) {
     }
 }
 
-async function hasPdfSignature(filePath) {
-    const handle = await fs.promises.open(filePath, 'r');
-    try {
-        const header = Buffer.alloc(5);
-        const { bytesRead } = await handle.read(header, 0, header.length, 0);
-        return bytesRead === header.length && header.toString('ascii') === '%PDF-';
-    } finally {
-        await handle.close();
-    }
+function hasPdfSignature(data) {
+    return Buffer.isBuffer(data)
+        && data.length >= 5
+        && data.subarray(0, 5).toString('ascii') === '%PDF-';
 }
 
 async function replaceResume(req, res, student) {
-    const uploadedFilename = req.file.filename;
-    const uploadedPath = safeResumePath(uploadedFilename);
-    if (!uploadedPath || !(await hasPdfSignature(uploadedPath))) {
-        await removeResumeFile(uploadedFilename);
+    if (!hasPdfSignature(req.file.buffer)) {
         return res.status(400).json({ message: 'The selected file is not a valid PDF.' });
     }
 
@@ -154,20 +182,12 @@ async function replaceResume(req, res, student) {
         .replace(/[\u0000-\u001f\u007f"]/g, '_')
         .slice(0, 180);
 
-    student.resumeFilename = uploadedFilename;
+    student.resumeFilename = undefined;
     student.resumeOriginalName = originalName;
-    try {
-        await student.save();
-    } catch (error) {
-        try {
-            await removeResumeFile(uploadedFilename);
-        } catch (cleanupError) {
-            console.error('Unable to remove an unreferenced resume file:', cleanupError.name);
-        }
-        throw error;
-    }
+    student.resumeData = req.file.buffer;
+    await student.save();
 
-    if (previousFilename && previousFilename !== uploadedFilename) {
+    if (previousFilename) {
         try {
             await removeResumeFile(previousFilename);
         } catch (error) {
@@ -185,21 +205,24 @@ async function replaceResume(req, res, student) {
 }
 
 async function sendResumeFile(res, student, download) {
-    const filePath = safeResumePath(student.resumeFilename);
-    if (!filePath) {
-        return res.status(404).json({ message: 'No resume has been uploaded.' });
-    }
+    const data = resumeBuffer(student);
+    if (!data) {
+        const filePath = safeResumePath(student.resumeFilename);
+        if (!filePath) {
+            return res.status(404).json({ message: 'No resume has been uploaded.' });
+        }
 
-    try {
-        const fileInfo = await fs.promises.stat(filePath);
-        if (!fileInfo.isFile()) {
-            return res.status(404).json({ message: 'The uploaded resume file is unavailable.' });
+        try {
+            const fileInfo = await fs.promises.stat(filePath);
+            if (!fileInfo.isFile()) {
+                return res.status(404).json({ message: 'The uploaded resume file is unavailable.' });
+            }
+        } catch (error) {
+            if (error.code === 'ENOENT') {
+                return res.status(404).json({ message: 'The uploaded resume file is unavailable.' });
+            }
+            throw error;
         }
-    } catch (error) {
-        if (error.code === 'ENOENT') {
-            return res.status(404).json({ message: 'The uploaded resume file is unavailable.' });
-        }
-        throw error;
     }
 
     res.type('application/pdf');
@@ -207,6 +230,9 @@ async function sendResumeFile(res, student, download) {
         'Content-Disposition',
         `${download ? 'attachment' : 'inline'}; filename="resume.pdf"`
     );
+    if (data) return res.send(data);
+
+    const filePath = safeResumePath(student.resumeFilename);
     const stream = fs.createReadStream(filePath);
     stream.on('error', (error) => {
         console.error('Resume file read failed:', error.name);
@@ -314,14 +340,12 @@ async function saveOwnResume(req, res, replacing) {
     try {
         const owner = await findOwnResumeOwner(req);
         if (!owner) {
-            await removeResumeFile(req.file.filename);
             return res.status(404).json({
                 message: 'The authenticated account could not be found.'
             });
         }
         const hasExistingResume = await hasResumeFile(owner);
         if (hasExistingResume !== replacing) {
-            await removeResumeFile(req.file.filename);
             return res.status(409).json({
                 message: replacing
                     ? 'There is no existing resume to replace. Upload a resume first.'
@@ -330,13 +354,6 @@ async function saveOwnResume(req, res, replacing) {
         }
         return await replaceResume(req, res, owner);
     } catch (error) {
-        if (req.file) {
-            try {
-                await removeResumeFile(req.file.filename);
-            } catch (cleanupError) {
-                console.error('Unable to remove an unreferenced resume file:', cleanupError.name);
-            }
-        }
         return sendFailure(res, error, 'Upload own resume');
     }
 }
@@ -376,18 +393,10 @@ exports.uploadStudentResume = async (req, res) => {
     try {
         const student = await findStudentById(req.params.id);
         if (!student) {
-            await removeResumeFile(req.file.filename);
             return res.status(404).json({ message: 'Student not found.' });
         }
         return await replaceResume(req, res, student);
     } catch (error) {
-        if (req.file) {
-            try {
-                await removeResumeFile(req.file.filename);
-            } catch (cleanupError) {
-                console.error('Unable to remove an unreferenced resume file:', cleanupError.name);
-            }
-        }
         return sendFailure(res, error, 'Upload student resume');
     }
 };

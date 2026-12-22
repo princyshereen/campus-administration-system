@@ -26,6 +26,10 @@ const studentSchema = new mongoose.Schema({
     resumeOriginalName: {
         type: String,
         select: false
+    },
+    resumeData: {
+        type: Buffer,
+        select: false
     }
 });
 

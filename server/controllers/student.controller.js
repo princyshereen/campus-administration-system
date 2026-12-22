@@ -90,6 +90,7 @@ exports.createStudent = async (req, res) => {
         const studentData = { ...req.body };
         delete studentData.resumeFilename;
         delete studentData.resumeOriginalName;
+        delete studentData.resumeData;
         const student = await Student.create(studentData);
         res.status(201).json(student);
     } catch (error) {
@@ -121,6 +122,7 @@ exports.updateStudent = async (req, res) => {
         const studentData = { ...req.body };
         delete studentData.resumeFilename;
         delete studentData.resumeOriginalName;
+        delete studentData.resumeData;
         const student = await Student.findByIdAndUpdate(req.params.id, studentData, {
             new: true,
             runValidators: true

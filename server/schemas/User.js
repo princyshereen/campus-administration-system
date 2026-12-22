@@ -35,6 +35,10 @@ const userSchema = new mongoose.Schema({
         type: String,
         select: false
     },
+    resumeData: {
+        type: Buffer,
+        select: false
+    },
     profilePicture: {
         type: String,
         default: ''

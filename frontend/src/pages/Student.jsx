@@ -157,7 +157,7 @@ function ResumeField() {
                   onClick={() => handleFileAction(false)}
                   disabled={saving}
                 >
-                  View
+                  View Resume
                 </button>
                 <button
                   className="button button-secondary"
@@ -165,7 +165,7 @@ function ResumeField() {
                   onClick={() => handleFileAction(true)}
                   disabled={saving}
                 >
-                  Download
+                  Download Resume
                 </button>
                 <button
                   className="button button-secondary"
